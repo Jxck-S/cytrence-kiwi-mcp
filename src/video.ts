@@ -16,6 +16,10 @@ export interface VideoOptions {
   outputWidth?: number;
   /** Frames per second kept flowing while the stream is warm. */
   streamFps?: number;
+  /** Width of the frames sent to subscribers (the live viewer). */
+  viewerWidth?: number;
+  /** Frames per second sent to subscribers. */
+  viewerFps?: number;
   /** Stop the background ffmpeg after this long without a screenshot. 0 disables streaming (one ffmpeg per shot). */
   idleStopMs?: number;
   jpegQuality?: number;
@@ -67,6 +71,9 @@ const BAR_TOLERANCE = 0.01;
 export class VideoCapture {
   private proc: ChildProcessByStdio<null, Readable, Readable> | undefined;
   private latest: Snapshot | undefined;
+  private latestViewer: Snapshot | undefined;
+  /** Whether the running ffmpeg also makes the viewer's larger frames. */
+  private viewerStream = false;
   private waiters: Array<{ after: number; resolve: (s: Snapshot) => void; reject: (e: Error) => void }> = [];
   private readonly subscribers = new Set<(snap: Snapshot) => void>();
   private starting: Promise<void> | undefined;
@@ -90,9 +97,12 @@ export class VideoCapture {
       ffmpegPath: options.ffmpegPath ?? "ffmpeg",
       device: options.device,
       captureSize: options.captureSize ?? "1920x1080",
-      captureFps: options.captureFps ?? 30,
+      // The Kiwi offers 30 and 60; only open it at 60 when the viewer asks for more than 30.
+      captureFps: options.captureFps ?? ((options.viewerFps ?? 30) > 30 ? 60 : 30),
       outputWidth: options.outputWidth ?? 1280,
       streamFps: options.streamFps ?? 10,
+      viewerWidth: options.viewerWidth ?? 1920,
+      viewerFps: options.viewerFps ?? 30,
       idleStopMs: options.idleStopMs ?? 60_000,
       jpegQuality: options.jpegQuality ?? 4,
       detectBars: options.detectBars ?? true,
@@ -175,20 +185,22 @@ export class VideoCapture {
   }
 
   /**
-   * Calls `listener` with every streamed frame (the live viewer uses this). The stream
-   * stays up while anyone is subscribed and is restarted if ffmpeg dies. Resolves with
-   * an unsubscribe function once ffmpeg has been started.
+   * Calls `listener` with every viewer frame, which are larger and more frequent than the
+   * agent's screenshots. The stream stays up while anyone is subscribed and is restarted if
+   * ffmpeg dies. Resolves with an unsubscribe function once ffmpeg has been started.
    */
   async subscribe(listener: (snap: Snapshot) => void): Promise<() => void> {
     this.subscribers.add(listener);
     clearTimeout(this.idleTimer);
     try {
       await this.ensureStream();
+      // The agent's stream was already up without viewer frames: swap it for one that has both.
+      if (!this.viewerStream) await this.restartStream();
     } catch (err) {
       this.unsubscribe(listener);
       throw err;
     }
-    if (this.latest && Date.now() - this.latest.capturedAt < 1000) listener(this.latest);
+    if (this.latestViewer && Date.now() - this.latestViewer.capturedAt < 1000) listener(this.latestViewer);
     return () => this.unsubscribe(listener);
   }
 
@@ -247,41 +259,37 @@ export class VideoCapture {
   }
 
   private async startStream(): Promise<void> {
-    const args = [
-      ...(await this.inputArgs()),
+    const input = await this.inputArgs();
+    const output = (fps: number, width: number, pipe: number) => [
+      "-map",
+      "0:v",
       "-vf",
-      `fps=${this.opts.streamFps},scale=${this.opts.outputWidth}:-2`,
+      `fps=${fps},scale=${width}:-2`,
       "-c:v",
       "mjpeg",
       "-q:v",
       String(this.opts.jpegQuality),
       "-f",
       "image2pipe",
-      "pipe:1",
+      `pipe:${pipe}`,
     ];
+    // Only one process can read the capture device, so one ffmpeg makes both sizes. The
+    // viewer's is skipped while nobody watches, which keeps an agent on its own cheap.
+    const viewer = this.subscribers.size > 0;
+    const args = [...input, ...output(this.opts.streamFps, this.opts.outputWidth, 1)];
+    if (viewer) args.push(...output(this.opts.viewerFps, this.opts.viewerWidth, 3));
     this.log(`starting ffmpeg ${args.join(" ")}`);
-    const proc = spawn(this.opts.ffmpegPath, args, { stdio: ["ignore", "pipe", "pipe"] });
+    const proc = spawn(this.opts.ffmpegPath, args, {
+      stdio: ["ignore", "pipe", "pipe", viewer ? "pipe" : "ignore"],
+    }) as ChildProcessByStdio<null, Readable, Readable>;
     this.proc = proc;
+    this.viewerStream = viewer;
     this.stderrTail = [];
 
-    let pending: Buffer = Buffer.alloc(0);
-    proc.stdout.on("data", (chunk: Buffer) => {
-      pending = pending.length ? Buffer.concat([pending, chunk]) : chunk;
-      for (;;) {
-        const start = pending.indexOf(SOI);
-        if (start === -1) {
-          pending = Buffer.alloc(0);
-          break;
-        }
-        const end = pending.indexOf(EOI, start + 2);
-        if (end === -1) {
-          pending = pending.subarray(start);
-          break;
-        }
-        this.onFrame(Buffer.from(pending.subarray(start, end + 2)));
-        pending = pending.subarray(end + 2);
-      }
-    });
+    proc.stdout.on("data", jpegSplitter((jpeg) => this.onFrame(jpeg)));
+    const viewerPipe = proc.stdio[3] as Readable | null | undefined;
+    viewerPipe?.on("data", jpegSplitter((jpeg) => this.onViewerFrame(jpeg)));
+    viewerPipe?.on("error", () => undefined); // The exit handler below reports what went wrong.
     proc.stderr.on("data", (chunk: Buffer) => this.pushStderr(chunk));
     proc.on("error", (err) => this.failStream(new Error(`Could not start ffmpeg: ${err.message}`), proc));
     proc.on("exit", (code, signal) => {
@@ -300,6 +308,13 @@ export class VideoCapture {
     const ready = this.waiters.filter((w) => snap.capturedAt > w.after);
     this.waiters = this.waiters.filter((w) => snap.capturedAt <= w.after);
     for (const w of ready) w.resolve(snap);
+  }
+
+  private onViewerFrame(jpeg: Buffer): void {
+    const size = jpegSize(jpeg);
+    if (!size) return;
+    const snap: Snapshot = { jpeg, ...size, capturedAt: Date.now() };
+    this.latestViewer = snap;
     for (const listener of this.subscribers) listener(snap);
   }
 
@@ -474,6 +489,29 @@ export class VideoCapture {
 
 /** The Kiwi's video isn't there, as opposed to ffmpeg failing. */
 export class NoCaptureDeviceError extends Error {}
+
+/** Turns chunks of an MJPEG byte stream into whole JPEGs. */
+export function jpegSplitter(onJpeg: (jpeg: Buffer) => void): (chunk: Buffer) => void {
+  let pending: Buffer = Buffer.alloc(0);
+  return (chunk) => {
+    pending = pending.length ? Buffer.concat([pending, chunk]) : chunk;
+    for (;;) {
+      const start = pending.indexOf(SOI);
+      if (start === -1) {
+        // Keep a trailing 0xff: the marker may be split across two chunks.
+        pending = pending.at(-1) === 0xff ? pending.subarray(-1) : Buffer.alloc(0);
+        return;
+      }
+      const end = pending.indexOf(EOI, start + 2);
+      if (end === -1) {
+        pending = pending.subarray(start);
+        return;
+      }
+      onJpeg(Buffer.from(pending.subarray(start, end + 2)));
+      pending = pending.subarray(end + 2);
+    }
+  };
+}
 
 /** Ends an ffmpeg process and waits until it is gone, killing it if it hangs. */
 async function terminate(proc: ChildProcess): Promise<void> {
