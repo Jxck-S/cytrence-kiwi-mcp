@@ -75,6 +75,10 @@ or ctrl+alt+delete, are in the "Send keys" menu. Pick "Custom..." there for any 
 better than clicking. Back, Home, Menu, and play/pause are sent the way Linux and Android expect them from a USB
 keyboard, so other systems may ignore them.
 
+"Sound" plays the target's HDMI audio. It's off until you press it. The browser asks for microphone access the first
+time, because it treats every audio input as a microphone; the viewer only plays the Kiwi's input, and the sound never
+leaves your browser.
+
 "Paste" types your computer's clipboard into the target, one keystroke at a time, so it works
 wherever the target's cursor is (login screens and BIOS included). The browser asks for clipboard
 permission the first time; if it won't share, you get a box to paste into instead. Only US-keyboard
