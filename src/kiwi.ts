@@ -1,8 +1,11 @@
+import { networkInterfaces } from "node:os";
 import type { KiwiConfig } from "./config.js";
 import { type KeyChord, parseChord, textToKeystrokes } from "./keys.js";
 import { KiwiLink, sleep } from "./link.js";
 import {
   ABS_MAX,
+  KiwiFeature,
+  type KiwiInfo,
   MouseButton,
   MsgType,
   absoluteMouseReport,
@@ -28,6 +31,24 @@ const MULTI_CLICK_GAP_MS = 80;
 const SCROLL_STEP_MS = 25;
 
 export const MAX_TEXT_LENGTH = 5000;
+
+/** What the Kiwi itself reports: which extras it has, and how they are doing. */
+export interface DeviceStatus {
+  model: string;
+  firmware?: string;
+  bootloader?: string;
+  temperatureC?: number;
+  features: { network: boolean; sharedUsb: boolean; sharedStorage: boolean; sidePins: number };
+  /** Kiwi+ Net only. */
+  network?: {
+    /** Undefined when the firmware doesn't say. */
+    on?: boolean;
+    /** This computer's end: undefined while the adapter isn't there. */
+    hostInterface?: string;
+    hostAddresses: string[];
+    targetMac?: string;
+  };
+}
 
 /** [pan, wheel] per notch, HID convention (no natural scrolling). */
 const SCROLL_VECTORS: Record<ScrollDirection, [number, number]> = {
@@ -106,6 +127,29 @@ export class Kiwi {
   async screenshotAfterSettle(): Promise<Snapshot> {
     await sleep(this.config.settleMs);
     return this.screenshot();
+  }
+
+  /** Asks the Kiwi which extras it has and how they are doing. */
+  async deviceStatus(): Promise<DeviceStatus> {
+    const info = await this.link.requestInfo();
+    const has = (feature: number) => ((info.features ?? 0) & feature) !== 0;
+    const features = {
+      network: has(KiwiFeature.Network),
+      sharedUsb: has(KiwiFeature.SharedUsb),
+      sharedStorage: has(KiwiFeature.SharedStorage),
+      sidePins: info.sidePins ?? 0,
+    };
+    // Models without extras have never been seen answering this, so don't make them wait for it.
+    const plain = !info.features && !info.sidePins;
+    const state = plain ? undefined : await this.link.requestState();
+    return {
+      model: info.model,
+      firmware: info.firmwareVersion ? `${info.firmwareVersion} (${info.firmwareBuild})` : info.firmwareBuilds.join(", "),
+      bootloader: info.bootVersion ? `${info.bootVersion} (${info.bootBuild})` : undefined,
+      temperatureC: state?.temperatureC,
+      features,
+      network: features.network ? { on: state?.networkLink, ...hostNetwork(info) } : undefined,
+    };
   }
 
   async close(): Promise<void> {
@@ -342,4 +386,16 @@ export class Kiwi {
     await this.link.send(MsgType.AbsoluteMouse, absoluteMouseReport(buttons, x, y));
     this.abs = { x, y };
   }
+}
+
+/** Finds this computer's end of the Kiwi+ Net link by its MAC address. */
+function hostNetwork(info: KiwiInfo): { hostInterface?: string; hostAddresses: string[]; targetMac?: string } {
+  const mac = info.networkMacs?.host;
+  for (const [name, addresses] of Object.entries(networkInterfaces())) {
+    const mine = (addresses ?? []).filter((a) => a.mac.toLowerCase() === mac);
+    if (mine.length) {
+      return { hostInterface: name, hostAddresses: mine.map((a) => a.address), targetMac: info.networkMacs?.target };
+    }
+  }
+  return { hostAddresses: [], targetMac: info.networkMacs?.target };
 }
