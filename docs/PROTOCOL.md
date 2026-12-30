@@ -122,6 +122,7 @@ Type `0x190` (keyboard), body = HID boot keyboard report with Left GUI (`0x08`) 
 | `0x019B` (411) | Absolute mouse | 7 bytes | `u8 buttons, u16 x, u16 y, i8 wheel, i8 pan`; x and y are 0..32767 across the whole screen |
 | `0x01A4` (420) | (unknown) | ? | Handled by the firmware next to the keyboard queue; the app sends it from a background thread (likely text paste/macros). Not used. |
 | `0x01AE` (430) | HID boot mode | `[mode]` | `1` = legacy/boot-protocol HID, `0` = normal. This is the app's "Change to legacy keyboard temporarily" / "Change to normal keyboard" button. |
+| `0x0227` (551) | Side pin | 8 bytes: pin, mode, mode data | Mode 1 input `[pullUp, pullDown]`, 2 output `[level]`, 3 pulse `[level, u32 ms]` (unaligned). From the app's code, not tried on hardware. |
 | `0x0BC2` (3010) | Reboot to bootloader | empty | Reboots the MCU into its USB bootloader. **Never sent by this server** (see "Messages this server never sends"). |
 
 Mouse buttons: bit 0 left, bit 1 right, bit 2 middle, bit 3 back, bit 4 forward.
@@ -171,6 +172,17 @@ KiwiState layout (firmware 2.8):
 0x0A  u8        shared USB or storage: 0 disconnected, 1 host, 2 target
 0x0B  u8        network link: 0 off, 1 on
 ```
+
+### ATX board on the side pins
+
+Pin numbers as the official app uses them. The LED reads low while lit.
+
+| Side pins | Power button | Reset button | Power LED |
+| --- | --- | --- | --- |
+| 3 (Kiwi+) | 0 | none | 1 |
+| 6 (Kiwi Pro) | 2 | 0 | 3 |
+
+Pins 0 and 1 are also the UART, so a board and a serial console can't share them.
 
 ## Device behavior
 

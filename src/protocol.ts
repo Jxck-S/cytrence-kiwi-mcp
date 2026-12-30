@@ -31,6 +31,8 @@ export const MsgType = {
   Keyboard: 0x190,
   RelativeMouse: 0x19a,
   AbsoluteMouse: 0x19b,
+  /** One side pin: see `pinOutput`, `pinInput`, and `pinPulse`. */
+  SidePin: 0x227,
   /** body [1] = legacy/boot-protocol HID (BIOS-friendly), [0] = normal report protocol. */
   HidBootMode: 0x1ae,
 } as const;
@@ -273,6 +275,19 @@ export function parseKiwiState(body: Buffer): KiwiState | undefined {
       return bits & 2 ? (bits & 1 ? "high" : "low") : undefined;
     }),
   };
+}
+
+/** Sets a side pin up as an output that rests at low. */
+export const pinOutput = (pin: number): Buffer => Buffer.from([pin, 2, 0, 0, 0, 0, 0, 0]);
+
+/** Sets a side pin up as an input with a pull-up. */
+export const pinInput = (pin: number): Buffer => Buffer.from([pin, 1, 1, 0, 0, 0, 0, 0]);
+
+/** Drives an output pin high for `ms`, then back. */
+export function pinPulse(pin: number, ms: number): Buffer {
+  const body = Buffer.from([pin, 3, 1, 0, 0, 0, 0, 0]);
+  body.writeUInt32LE(ms, 3);
+  return body;
 }
 
 /** Device log frames (0x12C): u16 level followed by a NUL-terminated string. */

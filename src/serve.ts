@@ -235,6 +235,7 @@ export async function serve(kiwi: Kiwi, options: ServeOptions = {}): Promise<Run
       if (url.pathname === "/input") return handleInput(req, res);
       if (url.pathname === "/control") return handleControl(req, res);
       if (url.pathname === "/settings") return handleSettings(req, res);
+      if (url.pathname === "/device/power") return handlePower(req, res);
     }
 
     if (method === "GET" || method === "HEAD") {
@@ -312,6 +313,18 @@ export async function serve(kiwi: Kiwi, options: ServeOptions = {}): Promise<Run
     } catch (err) {
       throw new HttpError(502, (err as Error).message);
     }
+  }
+
+  async function handlePower(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    const { button } = parseJson(await readBody(req, INPUT_BODY_LIMIT)) as { button?: unknown };
+    if (button !== "power" && button !== "reset") throw new HttpError(400, 'button is "power" or "reset"');
+    try {
+      await kiwi.pressPowerButton(button);
+    } catch (err) {
+      throw new HttpError(502, (err as Error).message);
+    }
+    addLog("you", `Pressed the target's ${button} button`);
+    sendJson(res, 200, { ok: true });
   }
 
   function streamEvents(res: ServerResponse): void {

@@ -7,6 +7,9 @@ import { KiwiLink, sleep } from "./link.js";
 import {
   ABS_MAX,
   KiwiFeature,
+  pinInput,
+  pinOutput,
+  pinPulse,
   type KiwiInfo,
   MouseButton,
   MsgType,
@@ -41,6 +44,10 @@ export interface DeviceStatus {
   firmware?: string;
   bootloader?: string;
   temperatureC?: number;
+  /** Buttons an ATX board on the side pins would offer. Whether one is wired can't be told. */
+  powerButtons: PowerButton[];
+  /** The target's power LED. Undefined until a button was pressed, which sets the pin up. */
+  powerLed?: boolean;
   features: { network: boolean; sharedUsb: boolean; sharedStorage: boolean; sidePins: number };
   /** Kiwi+ Net only. */
   network?: {
@@ -52,6 +59,16 @@ export interface DeviceStatus {
     targetMac?: string;
   };
 }
+
+export type PowerButton = "power" | "reset";
+
+/** Where the official app expects an ATX board, by number of side pins. Three pins leave no room for reset. */
+const ATX_PINS: Record<number, { buttons: Partial<Record<PowerButton, number>>; led: number } | undefined> = {
+  3: { buttons: { power: 0 }, led: 1 },
+  6: { buttons: { power: 2, reset: 0 }, led: 3 },
+};
+/** The longest press the official app sends, so it can't hold power down to force the target off. */
+const POWER_PRESS_MS = 500;
 
 /** [pan, wheel] per notch, HID convention (no natural scrolling). */
 const SCROLL_VECTORS: Record<ScrollDirection, [number, number]> = {
@@ -145,6 +162,7 @@ export class Kiwi {
       sharedStorage: has(KiwiFeature.SharedStorage),
       sidePins: info.sidePins ?? 0,
     };
+    const atx = ATX_PINS[features.sidePins];
     // Models without extras have never been seen answering this, so don't make them wait for it.
     const plain = !info.features && !info.sidePins;
     const state = plain ? undefined : await this.link.requestState();
@@ -153,9 +171,26 @@ export class Kiwi {
       firmware: info.firmwareVersion ? `${info.firmwareVersion} (${info.firmwareBuild})` : info.firmwareBuilds.join(", "),
       bootloader: info.bootVersion ? `${info.bootVersion} (${info.bootBuild})` : undefined,
       temperatureC: state?.temperatureC,
+      powerButtons: atx ? (Object.keys(atx.buttons) as PowerButton[]) : [],
+      // The LED pulls its pin low while it is lit.
+      powerLed: atx && state?.pins[atx.led] ? state.pins[atx.led] === "low" : undefined,
       features,
       network: features.network ? { on: state?.networkLink, ...(await hostNetwork(info)) } : undefined,
     };
+  }
+
+  /** Presses the target's power or reset button through an ATX board wired to the Kiwi's side pins. */
+  async pressPowerButton(button: PowerButton): Promise<void> {
+    const info = await this.link.requestInfo();
+    const atx = ATX_PINS[info.sidePins ?? 0];
+    const pin = atx?.buttons[button];
+    if (!atx || pin === undefined) throw new Error(`This Kiwi (${info.model}) has no pin for a ${button} button`);
+    await this.link.exclusive(async () => {
+      await this.link.send(MsgType.SidePin, pinOutput(pin));
+      await this.link.send(MsgType.SidePin, pinInput(atx.led));
+      await this.link.send(MsgType.SidePin, pinPulse(pin, POWER_PRESS_MS));
+      await sleep(POWER_PRESS_MS);
+    });
   }
 
   async close(): Promise<void> {

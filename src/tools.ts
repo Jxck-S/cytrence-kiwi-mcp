@@ -318,6 +318,23 @@ export function createKiwiServer(kiwi: Kiwi, hooks?: AgentHooks): McpServer {
   );
 
   server.registerTool(
+    "power_button",
+    {
+      title: "Press the power button",
+      description:
+        "Briefly press the target's power or reset button. Needs an ATX board wired to the Kiwi's side pins, and works only once the user has allowed it in the live viewer. A press can shut the target down and reset loses unsaved work, so ask the user before every press. The Kiwi can't tell whether a board is wired, so check the screen afterwards.",
+      inputSchema: z.object({ button: z.enum(["power", "reset"]) }),
+      annotations: inputAnnotations,
+    },
+    async ({ button }) =>
+      act(async () => {
+        kiwi.settings.require("agentPower");
+        await kiwi.pressPowerButton(button);
+        return `Pressed the target's ${button} button`;
+      }, false),
+  );
+
+  server.registerTool(
     "device_info",
     {
       title: "Kiwi device info",

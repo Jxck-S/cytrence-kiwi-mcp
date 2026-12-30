@@ -116,6 +116,11 @@ export const VIEWER_HTML = String.raw`<!doctype html>
     <div id="overlay">Connecting to video...</div>
     <div id="device" role="group" aria-label="Kiwi status" hidden>
       <dl id="deviceInfo"></dl>
+      <div id="powerControls" hidden>
+        <h2 title="Needs an ATX board wired to the Kiwi's side pins">Target's buttons (ATX board)</h2>
+        <button type="button" data-button="power">Power</button>
+        <button type="button" data-button="reset">Reset</button>
+      </div>
       <h2>Settings</h2>
       <div id="settings"></div>
     </div>
@@ -278,6 +283,7 @@ export const VIEWER_HTML = String.raw`<!doctype html>
   function deviceRows(d) {
     var rows = [["Model", d.model], ["Firmware", (d.firmware || "").split(" ")[0]]];
     if (d.temperatureC !== undefined) rows.push(["Temperature", d.temperatureC + " \u00b0C"]);
+    if (d.powerLed !== undefined) rows.push(["Target's power LED", d.powerLed ? "On" : "Off"]);
     if (d.network) {
       rows.push(["Network link", d.network.on === undefined ? "Unknown" : d.network.on ? "On" : "Off"]);
       if (d.network.hostInterface) rows.push(["This computer", d.network.hostInterface + " " + d.network.hostAddresses.join(", ")]);
@@ -287,6 +293,7 @@ export const VIEWER_HTML = String.raw`<!doctype html>
   }
   function renderDevice(d) {
     device = d;
+    renderPower(d);
     var list = $("deviceInfo");
     list.textContent = "";
     deviceRows(d).forEach(function (row) {
@@ -314,6 +321,17 @@ export const VIEWER_HTML = String.raw`<!doctype html>
   // The stage forwards keys to the target; keys pressed in the panel belong to the panel.
   ["keydown", "keyup"].forEach(function (type) {
     $("device").addEventListener(type, function (e) { e.stopPropagation(); });
+  });
+
+  // ---- power ---------------------------------------------------------------------
+  function renderPower(d) {
+    $("powerControls").hidden = !d.powerButtons.length;
+    $("powerControls").querySelectorAll("button").forEach(function (b) { b.hidden = d.powerButtons.indexOf(b.dataset.button) < 0; });
+  }
+  $("powerControls").addEventListener("click", function (e) {
+    var button = e.target.dataset.button;
+    if (!button || !window.confirm("Press the target's " + button + " button? Unsaved work on it may be lost.")) return;
+    post("/device/power", { button: button }).then(refreshDevice, function () {});
   });
 
   // ---- settings -----------------------------------------------------------------
