@@ -41,8 +41,6 @@ if (command !== undefined && command !== "serve") {
 }
 
 const config = loadConfig();
-// A person watching wants smoother video than an agent taking screenshots needs.
-if (command === "serve") config.streamFps ??= 20;
 const kiwi = new Kiwi(config, new Settings(config, settingsFile()));
 const cleanups: Array<() => Promise<void>> = [];
 
