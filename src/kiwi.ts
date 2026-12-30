@@ -102,12 +102,17 @@ export class Kiwi {
       idleStopMs: config.videoIdleMs,
       streamFps: config.streamFps,
       viewerWidth: config.viewerWidth,
-      viewerFps: config.viewerFps,
+      viewerFps: viewerFps(config, settings),
       detectBars: () => settings.get("detectBars"),
     });
     const [cw, ch] = config.captureSize.split("x").map(Number);
     const aspect = cw && ch ? ch / cw : 9 / 16;
     this.screen = { width: config.screenshotWidth, height: Math.round((config.screenshotWidth * aspect) / 2) * 2 };
+  }
+
+  /** Puts switches into effect that a running video stream wouldn't notice by itself. */
+  async applySettings(): Promise<void> {
+    await this.video.setViewerFps(viewerFps(this.config, this.settings));
   }
 
   get screenSize(): ScreenSize {
@@ -422,4 +427,10 @@ export function parseHardwarePorts(text: string): Map<string, string> {
   return new Map(
     [...text.matchAll(/^Device: (\S+)\nEthernet Address: ([0-9a-f:]{17})$/gim)].map((m) => [m[1]!, m[2]!]),
   );
+}
+
+/** A rate set in the environment holds as long as it is on the side of 30 that the switch says. */
+function viewerFps(config: KiwiConfig, settings: Settings): number {
+  if (settings.get("smoothVideo")) return config.viewerFps > 30 ? config.viewerFps : 60;
+  return Math.min(config.viewerFps, 30);
 }

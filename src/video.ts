@@ -68,6 +68,8 @@ export class VideoCapture {
   private proc: ChildProcessByStdio<null, Readable, Readable> | undefined;
   private latest: Snapshot | undefined;
   private latestViewer: Snapshot | undefined;
+  /** Viewer frames made so far, so the live viewer can show its real frame rate. */
+  viewerFrames = 0;
   /** Whether the running ffmpeg also makes the viewer's larger frames. */
   private viewerStream = false;
   private waiters: Array<{ after: number; resolve: (s: Snapshot) => void; reject: (e: Error) => void }> = [];
@@ -92,8 +94,7 @@ export class VideoCapture {
       ffmpegPath: options.ffmpegPath ?? "ffmpeg",
       device: options.device,
       captureSize: options.captureSize ?? "1920x1080",
-      // The Kiwi offers 30 and 60; only open it at 60 when the viewer asks for more than 30.
-      captureFps: options.captureFps ?? ((options.viewerFps ?? 30) > 30 ? 60 : 30),
+      captureFps: options.captureFps ?? captureFpsFor(options.viewerFps ?? 30),
       outputWidth: options.outputWidth ?? 1280,
       streamFps: options.streamFps ?? 10,
       viewerWidth: options.viewerWidth ?? 1920,
@@ -172,6 +173,16 @@ export class VideoCapture {
     }
     if (this.latestViewer && Date.now() - this.latestViewer.capturedAt < 1000) listener(this.latestViewer);
     return () => this.unsubscribe(listener);
+  }
+
+  /** Changes the viewer's frame rate, restarting its stream if it is running. */
+  async setViewerFps(fps: number): Promise<void> {
+    if (fps === this.opts.viewerFps) return;
+    this.opts.viewerFps = fps;
+    this.opts.captureFps = captureFpsFor(fps);
+    // A stream still starting may have read the old rate.
+    await this.starting?.catch(() => undefined);
+    if (this.proc && this.viewerStream) await this.restartStream();
   }
 
   private unsubscribe(listener: (snap: Snapshot) => void): void {
@@ -285,6 +296,7 @@ export class VideoCapture {
     if (!size) return;
     const snap: Snapshot = { jpeg, ...size, capturedAt: Date.now() };
     this.latestViewer = snap;
+    this.viewerFrames++;
     for (const listener of this.subscribers) listener(snap);
   }
 
@@ -450,6 +462,9 @@ export class VideoCapture {
     return `${tail ? `ffmpeg said: ${tail}.` : ""}${permission}`;
   }
 }
+
+/** The Kiwi offers 30 and 60; only open it at 60 when the viewer asks for more than 30. */
+const captureFpsFor = (viewerFps: number) => (viewerFps > 30 ? 60 : 30);
 
 /** Turns chunks of an MJPEG byte stream into whole JPEGs. */
 export function jpegSplitter(onJpeg: (jpeg: Buffer) => void): (chunk: Buffer) => void {

@@ -62,6 +62,7 @@ export const VIEWER_HTML = String.raw`<!doctype html>
 <header>
   <strong>Cytrence Kiwi</strong>
   <span id="agent" class="pill">Agent: ...</span>
+  <span id="fps" class="pill" title="Frames per second coming from the Kiwi">-- fps</span>
   <button id="pause" type="button">Pause agent</button>
   <label id="autoLabel" title="Pause the agent as soon as you click, scroll, or type in the viewer"><input id="auto" type="checkbox" checked> Take over when I use it</label>
   <form id="comboForm" title="Shortcuts your own computer would grab before the viewer sees them">
@@ -391,6 +392,7 @@ export const VIEWER_HTML = String.raw`<!doctype html>
   }
   var events = new EventSource("/events");
   events.addEventListener("status", function (e) { applyStatus(JSON.parse(e.data)); });
+  events.addEventListener("fps", function (e) { $("fps").textContent = JSON.parse(e.data) + " fps"; });
   events.addEventListener("log", function (e) { addLog(JSON.parse(e.data)); });
   events.addEventListener("error", function () { showMsg("Lost connection to the server, retrying...", true); });
 

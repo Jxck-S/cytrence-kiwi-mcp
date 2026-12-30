@@ -53,6 +53,12 @@ while cat "${dir}/small"; do [ -n "$wide" ] && cat "${dir}/large" >&3; sleep 0.0
     // Another viewer shares the running ffmpeg.
     (await video.subscribe(() => undefined))();
     assert.equal(runs().length, 2);
+    // Changing the rate swaps the stream under the viewer; setting the same one doesn't.
+    await video.setViewerFps(60);
+    await video.setViewerFps(60);
+    await video.snapshot();
+    assert.equal(runs().length, 3);
+    assert.match(runs()[2]!, /-framerate 60 .*fps=60,scale=1920:-2 .*pipe:3/);
     unsubscribe();
   } finally {
     video.stop();

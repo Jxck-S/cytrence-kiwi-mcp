@@ -15,6 +15,11 @@ export const SETTINGS = {
     help: "Keeps clicks accurate when the target's picture doesn't fill the frame",
     initial: (config: KiwiConfig) => config.detectBars,
   },
+  smoothVideo: {
+    label: "60 fps video",
+    help: "Smoother motion in the viewer, for more CPU while it is open. Off is 30 fps",
+    initial: (config: KiwiConfig) => config.viewerFps > 30,
+  },
 } satisfies Record<string, { label: string; help: string; initial: (config: KiwiConfig) => boolean }>;
 
 export type SettingKey = keyof typeof SETTINGS;

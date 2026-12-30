@@ -22,6 +22,7 @@ const INPUT_BODY_LIMIT = 256 * 1024;
 const MAX_EVENTS_PER_REQUEST = 500;
 const LOG_HISTORY = 100;
 const SSE_PING_MS = 25_000;
+const FPS_INTERVAL_MS = 2_000;
 const MJPEG_BOUNDARY = "kiwiframe";
 
 export interface ServeOptions {
@@ -417,6 +418,7 @@ export async function serve(kiwi: Kiwi, options: ServeOptions = {}): Promise<Run
     } finally {
       broadcastStatus();
     }
+    await kiwi.applySettings().catch((err: Error) => log(`video: ${err.message}`));
     addLog("you", `${SETTINGS[body.key].label}: ${body.value ? "on" : "off"}`);
     sendJson(res, 200, statusPayload());
   }
@@ -504,6 +506,15 @@ export async function serve(kiwi: Kiwi, options: ServeOptions = {}): Promise<Run
   }, SSE_PING_MS);
   ping.unref();
 
+  let counted = { frames: kiwi.video.viewerFrames, at: Date.now() };
+  const fpsMeter = setInterval(() => {
+    const now = { frames: kiwi.video.viewerFrames, at: Date.now() };
+    const fps = Math.round(((now.frames - counted.frames) * 1000) / (now.at - counted.at));
+    counted = now;
+    if (state.viewers > 0) for (const client of sseClients) sse(client, "fps", fps);
+  }, FPS_INTERVAL_MS);
+  fpsMeter.unref();
+
   addLog("system", options.handover ? "Agent session started" : "Server started");
 
   const address = server.address();
@@ -514,6 +525,7 @@ export async function serve(kiwi: Kiwi, options: ServeOptions = {}): Promise<Run
   function close(): Promise<void> {
     closing ??= (async () => {
       clearInterval(ping);
+      clearInterval(fpsMeter);
       clearTimeout(resumeTimer);
       for (const client of sseClients) client.end();
       await mcp?.close().catch(() => undefined);
