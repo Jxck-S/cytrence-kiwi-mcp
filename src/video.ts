@@ -136,7 +136,8 @@ export class VideoCapture {
       this.resolvedDevice = undefined;
       // Another caller may have replaced the stuck ffmpeg already.
       if (this.proc && this.proc === tried) await this.restartStream();
-      return this.captureFrame(timeoutMs / 2);
+      // The full wait this time, so a Kiwi or computer that is just slow to start still works.
+      return this.captureFrame(timeoutMs);
     }
   }
 
