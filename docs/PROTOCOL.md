@@ -252,7 +252,7 @@ repeats the command and byte 2 is 0 on success.
 | Report | Purpose |
 | --- | --- |
 | `00 0b 01` | Video signal. The reply has three flags in byte 3, the resolution id in byte 4 (likely), then width and height as big-endian u16 |
-| `00 0a 04 id` | Resolution offered to the target (EDID). Ids are in `src/video-control.ts` |
+| `00 0a 04 id` | Resolution offered to the target (EDID). Ids are in `src/video-control.ts`, plus 1 for 4096x2160, which is shrunk to 1080p like everything else |
 | `00 0a 07 on` | Sharpness filter |
 | `00 0a 08 b c s h` | Brightness, contrast, saturation, and hue, 0 to 100, default 50 |
 

@@ -6,9 +6,11 @@ const VIDEO_VID = 0x345f;
 const VIDEO_PID = 0x2130;
 const REPORT_LENGTH = 9;
 
-/** Resolutions the Kiwi can offer the target, by the id the chip knows them under. */
+/**
+ * Resolutions the Kiwi can offer the target, by the id the chip knows them under. It also has
+ * 4096x2160 (1), left out because the Kiwi shrinks everything to 1080p: more detail is lost than gained.
+ */
 export const RESOLUTIONS = {
-  "4096x2160": 1,
   "1920x1080": 10,
   "1280x720": 11,
   "1280x960": 12,
@@ -53,7 +55,10 @@ async function openKiwiHid(): Promise<HidDevice> {
 }
 
 export class VideoControl {
-  constructor(private readonly open: () => Promise<HidDevice> = openKiwiHid) {}
+  constructor(
+    private readonly open: () => Promise<HidDevice> = openKiwiHid,
+    private readonly switchTimeoutMs = 12_000,
+  ) {}
 
   /** What the target is sending. Undefined when there is no picture. */
   async signal(): Promise<VideoSignal | undefined> {
@@ -78,6 +83,17 @@ export class VideoControl {
   /** Changes the resolution the Kiwi offers. The target's picture drops out while it switches. */
   async setResolution(resolution: Resolution): Promise<void> {
     await this.command([0x0a, 4, RESOLUTIONS[resolution]]);
+    // The target decides what it sends, so wait and see whether it follows.
+    const deadline = Date.now() + this.switchTimeoutMs;
+    let signal: VideoSignal | undefined;
+    do {
+      await new Promise((resolve) => setTimeout(resolve, Math.min(500, this.switchTimeoutMs)));
+      signal = await this.signal();
+      if (signal && `${signal.width}x${signal.height}` === resolution) return;
+    } while (Date.now() < deadline);
+    throw new Error(
+      `Offered ${resolution}, but the target ${signal ? `is sending ${signal.width}x${signal.height}` : "is sending no picture"}`,
+    );
   }
 
   private async command(bytes: number[]): Promise<Buffer> {
