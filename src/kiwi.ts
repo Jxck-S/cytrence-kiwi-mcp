@@ -58,7 +58,7 @@ function fractionToAbs(fx: number, fy: number, area: Readonly<FrameArea>): { x: 
 /** Why the Kiwi's video is missing, going by whether its serial port is there. */
 export function missingVideoHint(serialConnected: boolean): string {
   return serialConnected
-    ? "The Kiwi's control port is connected but its video isn't, which usually means the host cable is only running at USB 2 speed: video needs USB 3 (5 Gb/s). Use a USB 3 cable plugged straight into this computer, and try flipping the USB-C plug at the Kiwi end. Charging cables are often USB 2 only."
+    ? "The Kiwi's control port is connected but its video isn't, which usually means the host cable is only running at USB 2 speed: video needs USB 3 (5 Gb/s). Use a USB 3 cable plugged straight into this computer, and try flipping the USB-C plug at the Kiwi end. Charging cables are often USB 2 only. If the cable is fine, check that the target is on and its HDMI is plugged into the Kiwi."
     : "The Kiwi's control port wasn't found either, so it doesn't look connected. Check the cable between this computer and the Kiwi's host port, or set KIWI_VIDEO_DEVICE to override.";
 }
 

@@ -9,6 +9,7 @@ import { Kiwi, missingVideoHint } from "../src/kiwi.js";
 test("missingVideoHint blames the USB link only when the control port is there", () => {
   assert.match(missingVideoHint(true), /USB 2 speed/);
   assert.match(missingVideoHint(true), /flipping/);
+  assert.match(missingVideoHint(true), /HDMI/);
   assert.doesNotMatch(missingVideoHint(false), /USB 2 speed/);
 });
 
