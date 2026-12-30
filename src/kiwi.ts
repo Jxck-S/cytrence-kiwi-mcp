@@ -13,6 +13,7 @@ import {
   absoluteMouseReport,
   keyboardReport,
 } from "./protocol.js";
+import { Settings } from "./settings.js";
 import { type FrameArea, type Snapshot, VideoCapture } from "./video.js";
 
 export type ButtonName = "left" | "right" | "middle" | "back" | "forward";
@@ -88,7 +89,10 @@ export class Kiwi {
   /** Last absolute position sent (0..32767), so scrolls and clicks without coordinates stay put. */
   private abs: { x: number; y: number } | undefined;
 
-  constructor(private readonly config: KiwiConfig) {
+  constructor(
+    private readonly config: KiwiConfig,
+    readonly settings: Settings = new Settings(config),
+  ) {
     this.link = new KiwiLink({ path: config.serialPort, baudRate: config.baudRate, idleCloseMs: config.serialIdleMs });
     this.video = new VideoCapture({
       ffmpegPath: config.ffmpegPath,
@@ -97,7 +101,7 @@ export class Kiwi {
       outputWidth: config.screenshotWidth,
       idleStopMs: config.videoIdleMs,
       streamFps: config.streamFps,
-      detectBars: config.detectBars,
+      detectBars: () => settings.get("detectBars"),
     });
     const [cw, ch] = config.captureSize.split("x").map(Number);
     const aspect = cw && ch ? ch / cw : 9 / 16;
@@ -234,7 +238,7 @@ export class Kiwi {
   async scroll(opts: { x?: number; y?: number; direction: ScrollDirection; amount?: number }): Promise<void> {
     const amount = Math.max(1, Math.min(50, Math.round(opts.amount ?? 3)));
     const [pan, wheel] = SCROLL_VECTORS[opts.direction];
-    const flip = this.config.invertScroll ? -1 : 1;
+    const flip = this.settings.get("invertScroll") ? -1 : 1;
 
     await this.link.exclusive(async () => {
       const pos = this.positionFor(opts.x, opts.y);
@@ -338,7 +342,7 @@ export class Kiwi {
 
   /** Scrolls at a screen fraction: positive `down` reveals content further down, positive `right` further right. */
   async wheel(fx: number, fy: number, down: number, right: number, buttons = 0): Promise<void> {
-    const flip = this.config.invertScroll ? -1 : 1;
+    const flip = this.settings.get("invertScroll") ? -1 : 1;
     const pos = fractionToAbs(fx, fy, this.video.activeArea);
     await this.link.exclusive(async () => {
       await this.link.send(

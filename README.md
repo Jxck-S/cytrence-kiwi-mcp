@@ -176,6 +176,7 @@ All settings are optional environment variables.
 | `KIWI_AUTO_RESUME_MS` | `15000` | After you take over in the viewer, give control back to the agent once you've sent no input for this long. `0` keeps it paused until you press Resume. |
 | `KIWI_HANDOVER_IDLE_MS` | `600000` | A session that hasn't used the Kiwi for this long, with no viewer open, hands it to another session without asking. |
 | `KIWI_DETECT_BARS` | on | Find black bars around the target's picture and map the mouse inside them. Set to `0` if the target's own screen has black edges that get mistaken for bars. |
+| `KIWI_SETTINGS_FILE` | `~/.config/cytrence-kiwi/settings.json` | Where the switches in the viewer's **Kiwi** panel are saved. What you switch there wins over the variables above. |
 | `FFMPEG_PATH` | `ffmpeg` | ffmpeg binary. |
 
 ## Manual testing CLI

@@ -42,6 +42,8 @@ export const VIEWER_HTML = String.raw`<!doctype html>
   #device dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: 0; }
   #device dt { color: var(--dim); }
   #device dd { margin: 0; overflow-wrap: anywhere; }
+  #device h2 { margin: 12px 0 4px; font-size: 12px; font-weight: 600; color: var(--dim); }
+  #device label { color: var(--text); padding: 2px 0; }
   #deviceToggle[aria-expanded="true"] { color: var(--accent); border-color: var(--accent); }
   aside { width: 280px; flex-shrink: 0; border-left: 1px solid var(--line); background: var(--panel); display: flex; flex-direction: column; min-height: 0; }
   aside[hidden] { display: none; }
@@ -104,7 +106,7 @@ export const VIEWER_HTML = String.raw`<!doctype html>
   </form>
   <button id="paste" type="button" title="Type the text on your clipboard into the target">Paste</button>
   <button id="release" type="button" title="Release every key and mouse button">Release all</button>
-  <button id="deviceToggle" type="button" aria-controls="device" aria-expanded="false" title="Show the Kiwi's own status">Kiwi</button>
+  <button id="deviceToggle" type="button" aria-controls="device" aria-expanded="false" title="Show the Kiwi's status and settings">Kiwi</button>
   <span id="msg"></span>
   <button id="panelToggle" type="button" aria-controls="panel" aria-expanded="false" aria-label="Activity" title="Show activity"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="1.75" y="2.75" width="12.5" height="10.5" rx="1.5"/><path d="M10 2.75v10.5"/></svg></button>
 </header>
@@ -114,6 +116,8 @@ export const VIEWER_HTML = String.raw`<!doctype html>
     <div id="overlay">Connecting to video...</div>
     <div id="device" role="group" aria-label="Kiwi status" hidden>
       <dl id="deviceInfo"></dl>
+      <h2>Settings</h2>
+      <div id="settings"></div>
     </div>
   </div>
   <aside id="panel" hidden>
@@ -312,6 +316,28 @@ export const VIEWER_HTML = String.raw`<!doctype html>
     $("device").addEventListener(type, function (e) { e.stopPropagation(); });
   });
 
+  // ---- settings -----------------------------------------------------------------
+  function renderSettings(list) {
+    var box = $("settings");
+    list.forEach(function (s) {
+      var input = box.querySelector('input[data-key="' + s.key + '"]');
+      if (!input) {
+        var label = document.createElement("label");
+        input = document.createElement("input");
+        input.type = "checkbox";
+        input.dataset.key = s.key;
+        label.title = s.help;
+        label.appendChild(input);
+        label.appendChild(document.createTextNode(s.label));
+        box.appendChild(label);
+      }
+      input.checked = s.value;
+    });
+  }
+  $("settings").addEventListener("change", function (e) {
+    post("/settings", { key: e.target.dataset.key, value: e.target.checked }).catch(function () { renderSettings(status.settings); });
+  });
+
   // ---- activity panel ---------------------------------------------------------
   var panel = $("panel"), panelToggle = $("panelToggle");
   function setPanel(open) {
@@ -342,6 +368,7 @@ export const VIEWER_HTML = String.raw`<!doctype html>
     renderAgentPill();
     $("pause").textContent = s.paused ? "Resume agent" : "Pause agent";
     $("auto").checked = !!s.autoPause;
+    renderSettings(s.settings);
     $("autoLabel").title = "Pause the agent as soon as you click, scroll, or type in the viewer." +
       (s.autoResumeMs > 0 ? " It gets control back after " + Math.round(s.autoResumeMs / 1000) + " s without input from you." : "");
     if (!videoUp && s.videoError) { overlay.hidden = false; overlay.textContent = "Video unavailable:\n" + s.videoError + "\n\nRetrying..."; }
