@@ -1,4 +1,6 @@
+import { execFile } from "node:child_process";
 import { networkInterfaces } from "node:os";
+import { promisify } from "node:util";
 import type { KiwiConfig } from "./config.js";
 import { type KeyChord, parseChord, textToKeystrokes } from "./keys.js";
 import { KiwiLink, sleep } from "./link.js";
@@ -148,7 +150,7 @@ export class Kiwi {
       bootloader: info.bootVersion ? `${info.bootVersion} (${info.bootBuild})` : undefined,
       temperatureC: state?.temperatureC,
       features,
-      network: features.network ? { on: state?.networkLink, ...hostNetwork(info) } : undefined,
+      network: features.network ? { on: state?.networkLink, ...(await hostNetwork(info)) } : undefined,
     };
   }
 
@@ -389,13 +391,29 @@ export class Kiwi {
 }
 
 /** Finds this computer's end of the Kiwi+ Net link by its MAC address. */
-function hostNetwork(info: KiwiInfo): { hostInterface?: string; hostAddresses: string[]; targetMac?: string } {
+async function hostNetwork(
+  info: KiwiInfo,
+): Promise<{ hostInterface?: string; hostAddresses: string[]; targetMac?: string }> {
   const mac = info.networkMacs?.host;
+  // macOS gives Node (and ifconfig, when Node runs it) 02:00:00:00:00:00 for every adapter.
+  const real = process.platform === "darwin" ? await hardwarePortMacs() : new Map<string, string>();
   for (const [name, addresses] of Object.entries(networkInterfaces())) {
-    const mine = (addresses ?? []).filter((a) => a.mac.toLowerCase() === mac);
+    const mine = (addresses ?? []).filter((a) => (real.get(name) ?? a.mac).toLowerCase() === mac);
     if (mine.length) {
       return { hostInterface: name, hostAddresses: mine.map((a) => a.address), targetMac: info.networkMacs?.target };
     }
   }
   return { hostAddresses: [], targetMac: info.networkMacs?.target };
+}
+
+async function hardwarePortMacs(): Promise<Map<string, string>> {
+  const { stdout } = await promisify(execFile)("/usr/sbin/networksetup", ["-listallhardwareports"]).catch(() => ({ stdout: "" }));
+  return parseHardwarePorts(stdout);
+}
+
+/** Adapter name to MAC address, from `networksetup -listallhardwareports`. */
+export function parseHardwarePorts(text: string): Map<string, string> {
+  return new Map(
+    [...text.matchAll(/^Device: (\S+)\nEthernet Address: ([0-9a-f:]{17})$/gim)].map((m) => [m[1]!, m[2]!]),
+  );
 }
