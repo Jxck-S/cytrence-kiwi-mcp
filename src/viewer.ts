@@ -116,6 +116,9 @@ export const VIEWER_HTML = String.raw`<!doctype html>
     <div id="overlay">Connecting to video...</div>
     <div id="device" role="group" aria-label="Kiwi status" hidden>
       <dl id="deviceInfo"></dl>
+      <div id="networkControls" hidden>
+        <label title="Connects the two computers through the Kiwi+ Net"><input id="networkOn" type="checkbox"> Network link</label>
+      </div>
       <h2>Settings</h2>
       <div id="settings"></div>
     </div>
@@ -287,6 +290,7 @@ export const VIEWER_HTML = String.raw`<!doctype html>
   }
   function renderDevice(d) {
     device = d;
+    renderNetwork(d);
     var list = $("deviceInfo");
     list.textContent = "";
     deviceRows(d).forEach(function (row) {
@@ -314,6 +318,16 @@ export const VIEWER_HTML = String.raw`<!doctype html>
   // The stage forwards keys to the target; keys pressed in the panel belong to the panel.
   ["keydown", "keyup"].forEach(function (type) {
     $("device").addEventListener(type, function (e) { e.stopPropagation(); });
+  });
+
+  // ---- network link -------------------------------------------------------------
+  function renderNetwork(d) {
+    $("networkControls").hidden = !d.features.network;
+    $("networkOn").checked = !!(d.network && d.network.on);
+  }
+  $("networkOn").addEventListener("change", function (e) {
+    e.target.disabled = true;
+    post("/device/network", { on: e.target.checked }).catch(function () {}).then(refreshDevice).then(function () { e.target.disabled = false; });
   });
 
   // ---- settings -----------------------------------------------------------------

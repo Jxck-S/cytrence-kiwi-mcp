@@ -31,6 +31,8 @@ export const MsgType = {
   Keyboard: 0x190,
   RelativeMouse: 0x19a,
   AbsoluteMouse: 0x19b,
+  /** Kiwi+ Net's link between the two computers: body [1] on, [0] off. */
+  NetworkLink: 0x25b,
   /** body [1] = legacy/boot-protocol HID (BIOS-friendly), [0] = normal report protocol. */
   HidBootMode: 0x1ae,
 } as const;

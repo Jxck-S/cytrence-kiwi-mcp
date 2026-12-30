@@ -235,6 +235,7 @@ export async function serve(kiwi: Kiwi, options: ServeOptions = {}): Promise<Run
       if (url.pathname === "/input") return handleInput(req, res);
       if (url.pathname === "/control") return handleControl(req, res);
       if (url.pathname === "/settings") return handleSettings(req, res);
+      if (url.pathname === "/device/network") return handleNetwork(req, res);
     }
 
     if (method === "GET" || method === "HEAD") {
@@ -312,6 +313,18 @@ export async function serve(kiwi: Kiwi, options: ServeOptions = {}): Promise<Run
     } catch (err) {
       throw new HttpError(502, (err as Error).message);
     }
+  }
+
+  async function handleNetwork(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    const { on } = parseJson(await readBody(req, INPUT_BODY_LIMIT)) as { on?: unknown };
+    if (typeof on !== "boolean") throw new HttpError(400, "Expected { on }");
+    try {
+      await kiwi.setNetworkLink(on);
+    } catch (err) {
+      throw new HttpError(502, (err as Error).message);
+    }
+    addLog("you", `Switched the network link ${on ? "on" : "off"}`);
+    sendJson(res, 200, { ok: true });
   }
 
   function streamEvents(res: ServerResponse): void {

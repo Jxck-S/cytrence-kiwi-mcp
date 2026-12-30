@@ -122,6 +122,7 @@ Type `0x190` (keyboard), body = HID boot keyboard report with Left GUI (`0x08`) 
 | `0x019B` (411) | Absolute mouse | 7 bytes | `u8 buttons, u16 x, u16 y, i8 wheel, i8 pan`; x and y are 0..32767 across the whole screen |
 | `0x01A4` (420) | (unknown) | ? | Handled by the firmware next to the keyboard queue; the app sends it from a background thread (likely text paste/macros). Not used. |
 | `0x01AE` (430) | HID boot mode | `[mode]` | `1` = legacy/boot-protocol HID, `0` = normal. This is the app's "Change to legacy keyboard temporarily" / "Change to normal keyboard" button. |
+| `0x025B` (603) | Network link | `[on]` | Kiwi+ Net: connects (`1`) or disconnects (`0`) the network between the two computers. |
 | `0x0BC2` (3010) | Reboot to bootloader | empty | Reboots the MCU into its USB bootloader. **Never sent by this server** (see "Messages this server never sends"). |
 
 Mouse buttons: bit 0 left, bit 1 right, bit 2 middle, bit 3 back, bit 4 forward.

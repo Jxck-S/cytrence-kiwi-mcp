@@ -158,6 +158,20 @@ export class Kiwi {
     };
   }
 
+  /** Connects or disconnects the Kiwi+ Net's network between the two computers. */
+  async setNetworkLink(on: boolean): Promise<void> {
+    const info = await this.link.requestInfo();
+    if (!((info.features ?? 0) & KiwiFeature.Network)) {
+      throw new Error(`This Kiwi (${info.model}) has no network link. Only the Kiwi+ Net does.`);
+    }
+    await this.link.exclusive(() => this.link.send(MsgType.NetworkLink, Buffer.from([on ? 1 : 0])));
+    for (let attempt = 0; attempt < 6; attempt++) {
+      await sleep(250);
+      if ((await this.link.requestState())?.networkLink === on) return;
+    }
+    throw new Error(`The Kiwi did not confirm that its network link is ${on ? "on" : "off"}`);
+  }
+
   async close(): Promise<void> {
     this.video.stop();
     await this.link.close();

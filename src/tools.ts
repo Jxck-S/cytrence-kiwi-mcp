@@ -318,6 +318,23 @@ export function createKiwiServer(kiwi: Kiwi, hooks?: AgentHooks): McpServer {
   );
 
   server.registerTool(
+    "network_link",
+    {
+      title: "Switch the network link",
+      description:
+        "Connect or disconnect the Kiwi+ Net's wired network between this computer and the target. Only on a Kiwi+ Net, and only once the user has allowed it in the live viewer. `device_info` shows whether it is on, this computer's adapter, and the target adapter's MAC address. Switching it off drops every connection that uses it.",
+      inputSchema: z.object({ on: z.boolean() }),
+      annotations: { ...inputAnnotations, idempotentHint: true },
+    },
+    async ({ on }) =>
+      act(async () => {
+        kiwi.settings.require("agentNetwork");
+        await kiwi.setNetworkLink(on);
+        return `Switched the network link ${on ? "on" : "off"}`;
+      }, false),
+  );
+
+  server.registerTool(
     "device_info",
     {
       title: "Kiwi device info",
