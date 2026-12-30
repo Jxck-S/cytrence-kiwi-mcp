@@ -7,7 +7,7 @@ import {
   validateOriginHeader,
 } from "@modelcontextprotocol/server";
 import { chordFromCodes, textToKeystrokes } from "./keys.js";
-import { type Kiwi, MAX_TEXT_LENGTH } from "./kiwi.js";
+import { type Kiwi, MAX_TEXT_LENGTH, plainText } from "./kiwi.js";
 import { SETTINGS, isSettingKey } from "./settings.js";
 import { type AgentHooks, VERSION, createKiwiServer } from "./tools.js";
 import type { Snapshot } from "./video.js";
@@ -235,6 +235,7 @@ export async function serve(kiwi: Kiwi, options: ServeOptions = {}): Promise<Run
       if (url.pathname === "/input") return handleInput(req, res);
       if (url.pathname === "/control") return handleControl(req, res);
       if (url.pathname === "/settings") return handleSettings(req, res);
+      if (url.pathname === "/device/uart") return handleUart(req, res);
     }
 
     if (method === "GET" || method === "HEAD") {
@@ -253,6 +254,7 @@ export async function serve(kiwi: Kiwi, options: ServeOptions = {}): Promise<Run
       if (url.pathname === "/events") return streamEvents(res);
       if (url.pathname === "/owner") return sendJson(res, 200, ownerInfo());
       if (url.pathname === "/device") return sendDevice(res);
+      if (url.pathname === "/device/uart" && method === "GET") return streamUart(res);
     }
 
     throw new HttpError(404, "Not found");
@@ -312,6 +314,39 @@ export async function serve(kiwi: Kiwi, options: ServeOptions = {}): Promise<Run
     } catch (err) {
       throw new HttpError(502, (err as Error).message);
     }
+  }
+
+  async function handleUart(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    const text = str((parseJson(await readBody(req, INPUT_BODY_LIMIT)) as { text?: unknown }).text);
+    if (text.length > MAX_TEXT_LENGTH) throw new HttpError(400, `The limit is ${MAX_TEXT_LENGTH} characters`);
+    try {
+      await kiwi.sendUart(text);
+    } catch (err) {
+      throw new HttpError(502, (err as Error).message);
+    }
+    sendJson(res, 200, { ok: true });
+  }
+
+  /** Serial console output as server-sent events. The serial port stays open while anyone listens. */
+  async function streamUart(res: ServerResponse): Promise<void> {
+    let stop: (() => void) | undefined;
+    let closed = false;
+    res.on("close", () => {
+      closed = true;
+      stop?.();
+    });
+    // A character can be split across two frames.
+    const decoder = new TextDecoder();
+    try {
+      stop = await kiwi.listenUart((data) => {
+        if (res.headersSent) sse(res, "uart", plainText(decoder.decode(data, { stream: true })));
+      });
+    } catch (err) {
+      throw new HttpError(502, (err as Error).message);
+    }
+    if (closed) return stop();
+    res.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-store", Connection: "keep-alive" });
+    res.write(": open\n\n");
   }
 
   function streamEvents(res: ServerResponse): void {

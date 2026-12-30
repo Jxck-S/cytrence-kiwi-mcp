@@ -44,6 +44,8 @@ export const VIEWER_HTML = String.raw`<!doctype html>
   #device dd { margin: 0; overflow-wrap: anywhere; }
   #device h2 { margin: 12px 0 4px; font-size: 12px; font-weight: 600; color: var(--dim); }
   #device label { color: var(--text); padding: 2px 0; }
+  #uartOutput { height: 160px; overflow: auto; margin: 4px 0; padding: 6px; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; font: 11px/1.4 ui-monospace, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+  #uartForm input { flex: 1; min-width: 0; }
   #deviceToggle[aria-expanded="true"] { color: var(--accent); border-color: var(--accent); }
   aside { width: 280px; flex-shrink: 0; border-left: 1px solid var(--line); background: var(--panel); display: flex; flex-direction: column; min-height: 0; }
   aside[hidden] { display: none; }
@@ -116,6 +118,18 @@ export const VIEWER_HTML = String.raw`<!doctype html>
     <div id="overlay">Connecting to video...</div>
     <div id="device" role="group" aria-label="Kiwi status" hidden>
       <dl id="deviceInfo"></dl>
+      <div id="uartControls" hidden>
+        <h2>Serial console</h2>
+        <label title="Shows the UART wired to the Kiwi's side pins. UART has to be switched on once in the Cytrence app."><input id="uartOn" type="checkbox"> Connect</label>
+        <div id="uart" hidden>
+          <pre id="uartOutput"></pre>
+          <form id="uartForm">
+            <input id="uartInput" type="text" autocomplete="off" spellcheck="false" aria-label="Text to send">
+            <button>Send</button>
+            <button id="uartBreak" type="button" title="Send Ctrl+C">^C</button>
+          </form>
+        </div>
+      </div>
       <h2>Settings</h2>
       <div id="settings"></div>
     </div>
@@ -287,6 +301,7 @@ export const VIEWER_HTML = String.raw`<!doctype html>
   }
   function renderDevice(d) {
     device = d;
+    renderUart(d);
     var list = $("deviceInfo");
     list.textContent = "";
     deviceRows(d).forEach(function (row) {
@@ -315,6 +330,35 @@ export const VIEWER_HTML = String.raw`<!doctype html>
   ["keydown", "keyup"].forEach(function (type) {
     $("device").addEventListener(type, function (e) { e.stopPropagation(); });
   });
+
+  // ---- serial console ------------------------------------------------------------
+  var uart = null;
+  function renderUart(d) { $("uartControls").hidden = !d.features.sidePins; }
+  function closeUart() {
+    if (uart) uart.close();
+    uart = null;
+    $("uartOn").checked = false;
+    $("uart").hidden = true;
+  }
+  $("uartOn").addEventListener("change", function (e) {
+    if (!e.target.checked) { closeUart(); return; }
+    $("uart").hidden = false;
+    uart = new EventSource("/device/uart");
+    uart.addEventListener("uart", function (ev) {
+      var out = $("uartOutput");
+      out.textContent = (out.textContent + JSON.parse(ev.data)).slice(-50000);
+      out.scrollTop = out.scrollHeight;
+    });
+    uart.addEventListener("error", function () { closeUart(); showMsg("Lost the serial console", true); });
+    $("uartInput").focus();
+  });
+  function sendUart(text) { return post("/device/uart", { text: text }).catch(function () {}); }
+  $("uartForm").addEventListener("submit", function (e) {
+    e.preventDefault();
+    sendUart($("uartInput").value + "\r");
+    $("uartInput").value = "";
+  });
+  $("uartBreak").addEventListener("click", function () { sendUart("\x03"); });
 
   // ---- settings -----------------------------------------------------------------
   function renderSettings(list) {

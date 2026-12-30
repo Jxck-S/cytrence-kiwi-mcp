@@ -158,6 +158,35 @@ export class Kiwi {
     };
   }
 
+  /** Types on the serial console wired to the side pins. */
+  async sendUart(text: string): Promise<void> {
+    await this.requireUart();
+    await this.link.sendUart(Buffer.from(text, "utf8"));
+  }
+
+  /** Sends `text`, if any, then collects what the serial console prints for `waitMs`. */
+  async exchangeUart(text: string | undefined, waitMs: number): Promise<string> {
+    await this.requireUart();
+    const stop = await this.link.listenUart(() => undefined);
+    try {
+      if (text) await this.link.sendUart(Buffer.from(text, "utf8"));
+      await sleep(waitMs);
+    } finally {
+      stop();
+    }
+    return plainText(this.link.takeUart().toString("utf8"));
+  }
+
+  async listenUart(listener: (data: Buffer) => void): Promise<() => void> {
+    await this.requireUart();
+    return this.link.listenUart(listener);
+  }
+
+  private async requireUart(): Promise<void> {
+    const info = this.link.info ?? (await this.link.requestInfo());
+    if (!info.sidePins) throw new Error(`This Kiwi (${info.model}) has no side pins, so no serial console`);
+  }
+
   async close(): Promise<void> {
     this.video.stop();
     await this.link.close();
@@ -420,4 +449,11 @@ export function parseHardwarePorts(text: string): Map<string, string> {
   return new Map(
     [...text.matchAll(/^Device: (\S+)\nEthernet Address: ([0-9a-f:]{17})$/gim)].map((m) => [m[1]!, m[2]!]),
   );
+}
+
+/** Drops terminal escape sequences (colors, cursor moves) and carriage returns. */
+export function plainText(text: string): string {
+  return text
+    .replace(/\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|[@-Z\\-_])/g, "")
+    .replace(/[\x00-\x08\x0b-\x1f\x7f]/g, "");
 }

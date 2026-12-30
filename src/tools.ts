@@ -318,6 +318,31 @@ export function createKiwiServer(kiwi: Kiwi, hooks?: AgentHooks): McpServer {
   );
 
   server.registerTool(
+    "serial_console",
+    {
+      title: "Use the serial console",
+      description:
+        'Read and type on a serial console (UART) wired to the Kiwi\'s side pins, e.g. a router or a single-board computer. Returns what was printed since the last call, waiting `wait_ms` for an answer. End a command with "\\n". Works only once the user has allowed it in the live viewer. No output usually means nothing is wired, or that UART isn\'t switched on in the Kiwi: that is done once in the official Cytrence app.',
+      inputSchema: z.object({
+        text: z.string().max(MAX_TEXT_LENGTH).optional().describe("Text to send. Omit to only read"),
+        wait_ms: z.number().int().min(0).max(30_000).optional().describe("How long to collect output (default 1000)"),
+      }),
+      annotations: inputAnnotations,
+    },
+    async ({ text, wait_ms }) => {
+      let output = "";
+      const result = await act(async () => {
+        kiwi.settings.require("agentUart");
+        // Terminals send a carriage return for Enter.
+        output = await kiwi.exchangeUart(text?.replace(/\r?\n/g, "\r"), wait_ms ?? 1000);
+        return text ? `Sent ${text.length} characters to the serial console` : "Read the serial console";
+      }, false);
+      if (!result.isError) result.content.push({ type: "text", text: output || "(no output)" });
+      return result;
+    },
+  );
+
+  server.registerTool(
     "device_info",
     {
       title: "Kiwi device info",

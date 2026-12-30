@@ -15,6 +15,11 @@ export const SETTINGS = {
     help: "Keeps clicks accurate when the target's picture doesn't fill the frame",
     initial: (config: KiwiConfig) => config.detectBars,
   },
+  agentUart: {
+    label: "Agent can use the serial console",
+    help: "Lets the agent read and type on the UART wired to the Kiwi's side pins",
+    initial: () => false,
+  },
 } satisfies Record<string, { label: string; help: string; initial: (config: KiwiConfig) => boolean }>;
 
 export type SettingKey = keyof typeof SETTINGS;

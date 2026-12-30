@@ -31,6 +31,8 @@ export const MsgType = {
   Keyboard: 0x190,
   RelativeMouse: 0x19a,
   AbsoluteMouse: 0x19b,
+  /** Bytes to and from the UART on the side pins. */
+  Uart: 0x1ff,
   /** body [1] = legacy/boot-protocol HID (BIOS-friendly), [0] = normal report protocol. */
   HidBootMode: 0x1ae,
 } as const;
