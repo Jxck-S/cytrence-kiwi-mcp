@@ -11,6 +11,7 @@ import { type Kiwi, MAX_TEXT_LENGTH } from "./kiwi.js";
 import { SETTINGS, isSettingKey } from "./settings.js";
 import { type AgentHooks, VERSION, createKiwiServer } from "./tools.js";
 import type { Snapshot } from "./video.js";
+import { type Resolution, RESOLUTIONS } from "./video-control.js";
 import { VIEWER_HTML } from "./viewer.js";
 
 /** Default viewer port, for `serve` and for stdio sessions. Override with --port or KIWI_PORT. */
@@ -235,6 +236,7 @@ export async function serve(kiwi: Kiwi, options: ServeOptions = {}): Promise<Run
       if (url.pathname === "/input") return handleInput(req, res);
       if (url.pathname === "/control") return handleControl(req, res);
       if (url.pathname === "/settings") return handleSettings(req, res);
+      if (url.pathname === "/device/video") return handleVideo(req, res);
     }
 
     if (method === "GET" || method === "HEAD") {
@@ -312,6 +314,30 @@ export async function serve(kiwi: Kiwi, options: ServeOptions = {}): Promise<Run
     } catch (err) {
       throw new HttpError(502, (err as Error).message);
     }
+  }
+
+  async function handleVideo(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    const body = parseJson(await readBody(req, INPUT_BODY_LIMIT)) as Record<string, unknown>;
+    const { resolution, sharpness } = body;
+    if (resolution !== undefined && !(typeof resolution === "string" && Object.hasOwn(RESOLUTIONS, resolution))) {
+      throw new HttpError(400, "Unknown resolution");
+    }
+    if (sharpness !== undefined && typeof sharpness !== "boolean") throw new HttpError(400, "sharpness is true or false");
+    const level = (name: string) => (body[name] === undefined ? undefined : int(body[name]));
+    const change = {
+      resolution: resolution as Resolution | undefined,
+      sharpness,
+      brightness: level("brightness"),
+      contrast: level("contrast"),
+      saturation: level("saturation"),
+      hue: level("hue"),
+    };
+    try {
+      addLog("you", `Changed ${(await kiwi.changeVideo(change)).join(", ")}`);
+    } catch (err) {
+      throw new HttpError(502, (err as Error).message);
+    }
+    sendJson(res, 200, { ok: true });
   }
 
   function streamEvents(res: ServerResponse): void {

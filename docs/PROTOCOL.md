@@ -37,7 +37,7 @@ On the host, the Kiwi shows up as a USB hub with two devices behind it:
 | --- | --- | --- |
 | UVC camera, listed as `Cytrence Kiwi (<serial>)` | HDMI capture, up to 1920x1080 | Screenshots |
 | UAC audio | HDMI audio | Not used |
-| Vendor HID | Video-chip control via feature reports | Not used |
+| Vendor HID | Video-chip control via feature reports | Video signal and settings, see "Video settings" |
 
 **`USB Serial`, a WCH CH340** (VID `0x1a86`, PID `0x7523`)
 
@@ -243,6 +243,21 @@ ffmpeg -f avfoundation -video_size 1920x1080 -framerate 30 -pixel_format nv12 \
 Opening the device costs about 1.3 s, so the server keeps one ffmpeg process streaming MJPEG at 10 fps
 while it's in use. A warm screenshot then takes about 100 ms. The stream stops after `KIWI_VIDEO_IDLE_MS`
 of inactivity.
+
+## Video settings
+
+The vendor HID interface takes 9-byte feature reports with report ID 0. Send one, then read one back: byte 1
+repeats the command and byte 2 is 0 on success.
+
+| Report | Purpose |
+| --- | --- |
+| `00 0b 01` | Video signal. The reply has three flags in byte 3, the resolution id in byte 4 (likely), then width and height as big-endian u16 |
+| `00 0a 04 id` | Resolution offered to the target (EDID). Ids are in `src/video-control.ts` |
+| `00 0a 07 on` | Sharpness filter |
+| `00 0a 08 b c s h` | Brightness, contrast, saturation, and hue, 0 to 100, default 50 |
+
+Reading the signal was checked on a Kiwi+ v2. The settings come from the official app's code and haven't been tried
+on hardware. Whether they survive a power cycle isn't known.
 
 ## Gotchas we hit
 

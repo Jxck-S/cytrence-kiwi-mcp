@@ -1,3 +1,5 @@
+import { RESOLUTION_NAMES } from "./video-control.js";
+
 /**
  * The live viewer served at `/` by `serve`. Self-contained on purpose: no build step,
  * no external assets. Video is an MJPEG <img>; input is posted to /input in order,
@@ -44,6 +46,9 @@ export const VIEWER_HTML = String.raw`<!doctype html>
   #device dd { margin: 0; overflow-wrap: anywhere; }
   #device h2 { margin: 12px 0 4px; font-size: 12px; font-weight: 600; color: var(--dim); }
   #device label { color: var(--text); padding: 2px 0; }
+  #videoControls .row { display: flex; align-items: center; }
+  #videoControls label, #videoControls .row { justify-content: space-between; }
+  #videoControls input[type=range] { width: 150px; }
   #deviceToggle[aria-expanded="true"] { color: var(--accent); border-color: var(--accent); }
   aside { width: 280px; flex-shrink: 0; border-left: 1px solid var(--line); background: var(--panel); display: flex; flex-direction: column; min-height: 0; }
   aside[hidden] { display: none; }
@@ -116,6 +121,20 @@ export const VIEWER_HTML = String.raw`<!doctype html>
     <div id="overlay">Connecting to video...</div>
     <div id="device" role="group" aria-label="Kiwi status" hidden>
       <dl id="deviceInfo"></dl>
+      <div id="videoControls" hidden>
+        <h2>Video</h2>
+        <label title="The resolution the Kiwi offers the target. The picture drops out while it switches.">Resolution
+          <select id="resolution"><option value="" disabled selected>Change...</option>${RESOLUTION_NAMES.map((r) => `<option>${r}</option>`).join("")}</select></label>
+        <div class="row" title="The Kiwi can't say whether it's on">Sharpness filter
+          <span id="sharpness"><button type="button" data-on="1">On</button> <button type="button">Off</button></span></div>
+        <div id="picture" hidden>
+          <label>Brightness <input type="range" min="0" max="100" value="50" name="brightness"></label>
+          <label>Contrast <input type="range" min="0" max="100" value="50" name="contrast"></label>
+          <label>Saturation <input type="range" min="0" max="100" value="50" name="saturation"></label>
+          <label>Hue <input type="range" min="0" max="100" value="50" name="hue"></label>
+          <button id="pictureReset" type="button">Reset picture</button>
+        </div>
+      </div>
       <h2>Settings</h2>
       <div id="settings"></div>
     </div>
@@ -278,6 +297,7 @@ export const VIEWER_HTML = String.raw`<!doctype html>
   function deviceRows(d) {
     var rows = [["Model", d.model], ["Firmware", (d.firmware || "").split(" ")[0]]];
     if (d.temperatureC !== undefined) rows.push(["Temperature", d.temperatureC + " \u00b0C"]);
+    if (d.videoSignal !== undefined) rows.push(["Video signal", d.videoSignal ? d.videoSignal.width + "x" + d.videoSignal.height : "None"]);
     if (d.network) {
       rows.push(["Network link", d.network.on === undefined ? "Unknown" : d.network.on ? "On" : "Off"]);
       if (d.network.hostInterface) rows.push(["This computer", d.network.hostInterface + " " + d.network.hostAddresses.join(", ")]);
@@ -287,6 +307,7 @@ export const VIEWER_HTML = String.raw`<!doctype html>
   }
   function renderDevice(d) {
     device = d;
+    renderVideo(d);
     var list = $("deviceInfo");
     list.textContent = "";
     deviceRows(d).forEach(function (row) {
@@ -314,6 +335,31 @@ export const VIEWER_HTML = String.raw`<!doctype html>
   // The stage forwards keys to the target; keys pressed in the panel belong to the panel.
   ["keydown", "keyup"].forEach(function (type) {
     $("device").addEventListener(type, function (e) { e.stopPropagation(); });
+  });
+
+  // ---- video settings -----------------------------------------------------------
+  function renderVideo(d) {
+    $("videoControls").hidden = d.videoSignal === undefined;
+    $("picture").hidden = !d.pictureControls;
+  }
+  function setVideo(change) { return post("/device/video", change).catch(function () {}); }
+  $("resolution").addEventListener("change", function (e) {
+    var value = e.target.value;
+    e.target.selectedIndex = 0;
+    if (window.confirm("Offer the target " + value + "? The picture drops out for a few seconds.")) setVideo({ resolution: value });
+  });
+  $("sharpness").addEventListener("click", function (e) {
+    if (e.target.tagName === "BUTTON") setVideo({ sharpness: !!e.target.dataset.on });
+  });
+  $("picture").addEventListener("change", function (e) {
+    var change = {};
+    change[e.target.name] = Number(e.target.value);
+    setVideo(change);
+  });
+  $("pictureReset").addEventListener("click", function () {
+    var change = {};
+    $("picture").querySelectorAll("input").forEach(function (i) { i.value = 50; change[i.name] = 50; });
+    setVideo(change);
   });
 
   // ---- settings -----------------------------------------------------------------

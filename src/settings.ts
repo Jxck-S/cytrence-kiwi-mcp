@@ -15,6 +15,11 @@ export const SETTINGS = {
     help: "Keeps clicks accurate when the target's picture doesn't fill the frame",
     initial: (config: KiwiConfig) => config.detectBars,
   },
+  agentVideo: {
+    label: "Agent can change video settings",
+    help: "Lets the agent change the resolution offered to the target, sharpness, and picture",
+    initial: () => false,
+  },
 } satisfies Record<string, { label: string; help: string; initial: (config: KiwiConfig) => boolean }>;
 
 export type SettingKey = keyof typeof SETTINGS;

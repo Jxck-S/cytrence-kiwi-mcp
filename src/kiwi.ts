@@ -14,6 +14,7 @@ import {
   keyboardReport,
 } from "./protocol.js";
 import { Settings } from "./settings.js";
+import { DEFAULT_PICTURE, type Picture, type Resolution, VideoControl, type VideoSignal } from "./video-control.js";
 import { type FrameArea, type Snapshot, VideoCapture } from "./video.js";
 
 export type ButtonName = "left" | "right" | "middle" | "back" | "forward";
@@ -41,6 +42,10 @@ export interface DeviceStatus {
   firmware?: string;
   bootloader?: string;
   temperatureC?: number;
+  /** What the target is sending: null when there is no picture, undefined when the Kiwi can't say. */
+  videoSignal?: VideoSignal | null;
+  /** Whether brightness, contrast, saturation, and hue can be changed. */
+  pictureControls: boolean;
   features: { network: boolean; sharedUsb: boolean; sharedStorage: boolean; sidePins: number };
   /** Kiwi+ Net only. */
   network?: {
@@ -52,6 +57,14 @@ export interface DeviceStatus {
     targetMac?: string;
   };
 }
+
+export interface VideoChange extends Partial<Picture> {
+  resolution?: Resolution;
+  sharpness?: boolean;
+}
+
+/** The official app hides them on the Standard model. */
+const hasPictureControls = (info: KiwiInfo) => (info.sku ?? 1) !== 1;
 
 /** [pan, wheel] per notch, HID convention (no natural scrolling). */
 const SCROLL_VECTORS: Record<ScrollDirection, [number, number]> = {
@@ -85,6 +98,8 @@ function fractionToAbs(fx: number, fy: number, area: Readonly<FrameArea>): { x: 
 export class Kiwi {
   readonly link: KiwiLink;
   readonly video: VideoCapture;
+  /** The picture settings last sent. The chip can't be asked for them. */
+  private picture: Picture = { ...DEFAULT_PICTURE };
   private screen: ScreenSize;
   /** Last absolute position sent (0..32767), so scrolls and clicks without coordinates stay put. */
   private abs: { x: number; y: number } | undefined;
@@ -92,6 +107,7 @@ export class Kiwi {
   constructor(
     private readonly config: KiwiConfig,
     readonly settings: Settings = new Settings(config),
+    readonly videoControl: VideoControl = new VideoControl(),
   ) {
     this.link = new KiwiLink({ path: config.serialPort, baudRate: config.baudRate, idleCloseMs: config.serialIdleMs });
     this.video = new VideoCapture({
@@ -153,9 +169,36 @@ export class Kiwi {
       firmware: info.firmwareVersion ? `${info.firmwareVersion} (${info.firmwareBuild})` : info.firmwareBuilds.join(", "),
       bootloader: info.bootVersion ? `${info.bootVersion} (${info.bootBuild})` : undefined,
       temperatureC: state?.temperatureC,
+      videoSignal: await this.videoControl.signal().then((s) => s ?? null, () => undefined),
+      pictureControls: hasPictureControls(info),
       features,
       network: features.network ? { on: state?.networkLink, ...(await hostNetwork(info)) } : undefined,
     };
+  }
+
+  /** Applies the given video settings and leaves the others alone. Returns what changed. */
+  async changeVideo(change: VideoChange): Promise<string[]> {
+    const { resolution, sharpness, ...picture } = change;
+    const wanted = Object.fromEntries(Object.entries(picture).filter(([, v]) => v !== undefined)) as Partial<Picture>;
+    const done: string[] = [];
+    if (Object.keys(wanted).length) {
+      const info = await this.link.requestInfo();
+      if (!hasPictureControls(info)) throw new Error(`This Kiwi (${info.model}) has no picture controls`);
+      const next = { ...this.picture, ...wanted };
+      await this.videoControl.setPicture(next);
+      this.picture = next;
+      done.push(...Object.entries(wanted).map(([name, value]) => `${name} ${value}`));
+    }
+    if (sharpness !== undefined) {
+      await this.videoControl.setSharpness(sharpness);
+      done.push(`sharpness ${sharpness ? "on" : "off"}`);
+    }
+    if (resolution) {
+      await this.videoControl.setResolution(resolution);
+      done.push(`resolution ${resolution}`);
+    }
+    if (!done.length) throw new Error("No video setting given");
+    return done;
   }
 
   async close(): Promise<void> {
